@@ -646,7 +646,10 @@ function toDTW (pitchTier1, pitchTier2) {
 // Dit is de DTW kostenfunctie. hier kan een betere ingevoerd worden.
 // Deze is nu willekeurig gekozen
 function dtwCostFunction (value1, value2, voicingCost) {
-	if(value1 > 0 && value2 > 0)return Math.pow(value1-value2, 2);
+	if(value1 > 0 && value2 > 0) {
+		var semitones = 12 * Math.log(value1 / value2) / Math.LN2;
+		return semitones * semitones;
+	}
 	if(value1 == 0 && value2 == 0)return 0;
 	if(value1 == 0 || value2 == 0)return Math.pow(voicingCost, 2);
 };
