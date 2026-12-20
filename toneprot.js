@@ -1193,11 +1193,12 @@ function freeToneRecognition(pitchTier, pinyin, register, toneRange, speedFactor
 
 // Calculate DTW on pitchtiers, create the reference pitchTier
 // Use toneRange and speedFactor to adapt the reference pitchTier.
-// IE. change word2tones
 function dtwTones (pitchTier, pinyin, register, toneRange, speedFactor, skipSyllables) {
 	var dtw = {distance: 0, path: [], matrix: undefined};
-	// USE toneRange and speedFactor !!!
-	var currentWord = word2tones (pinyin, register);
+	// Callers pass recPitchRange / modelPitchRange. toneRules treats a larger
+	// toneRange as a smaller Hz span, so invert it.
+	var scaledRange = (toneRange > 0) ? 1 / toneRange : 1;
+	var currentWord = word2scaledTones (pinyin, register, scaledRange, speedFactor);
 	dtw = toDTW (pitchTier, currentWord);
 	return dtw.distance;
 };
