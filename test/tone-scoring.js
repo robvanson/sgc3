@@ -49,4 +49,18 @@ check(
 	"a 20 Hz miss at 100 Hz should cost more than a 20 Hz miss at 200 Hz, got " + low + " and " + high
 );
 
+// One unvoiced frame in an otherwise matched contour is a tracker glitch.
+// It has to cost less than the whole contour sitting 2 semitones off.
+var clean = flatTier(200, 20);
+var glitch = flatTier(200, 20);
+glitch.values[10] = 0;
+var shifted = flatTier(200 * Math.pow(2, 2 / 12), 20);
+var glitchCost = cost(clean, glitch);
+var shiftedCost = cost(clean, shifted);
+check(
+	"voicing glitch",
+	glitchCost < shiftedCost,
+	"one unvoiced frame should cost less than a 2 semitone shift, got " + glitchCost + " and " + shiftedCost
+);
+
 if (process.exitCode) process.exit(process.exitCode);

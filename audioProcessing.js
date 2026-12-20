@@ -545,7 +545,7 @@ function toDTW (pitchTier1, pitchTier2) {
 	var horCost = 2;
 	var verCost = 2;
 	var diagonalCost = 1;
-	var voicingCost = 100;
+	var voicingCost = 6;
 	var dtw = {distance: 0, path: [], matrix: undefined};
 	var costMatrix = [];
 	var backpointerMatrix = [];
