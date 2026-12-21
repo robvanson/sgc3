@@ -498,16 +498,19 @@ function word2scaledTones (pinyin, topLine, toneRange, speedFactor) {
 	time += toneScript_margin
 	toneContour.push({"t": time, "f": 0});;
 	lastFrequency = 0;
+	var syllableBounds = [];
 	for(s = 0; s < syllableList.length; ++s) {
 		var prevTone = -1;
 		var nextTone = -1;
 		var syllable = syllableList[s];
 		if(s-1 >= 0) prevTone = Number(syllableList[s-1].replace(/[^\d]+/g, ""));
 		if(s+1 < syllableList.length) nextTone = Number(syllableList[s+1].replace(/[^\d]+/g, ""));
+		var syllableStart = time;
 		var syllableContour = addToneMovement (time, lastFrequency, syllable, topLine, prevTone, nextTone, toneRange, speedFactor);
 		toneContour = toneContour.concat(syllableContour);
 		time = toneContour[(toneContour.length - 1)].t;
 		lastFrequency = toneContour[(toneContour.length - 1)].f;
+		syllableBounds.push({ start: syllableStart, end: time });
 	};
 	// Trailing margin
 	time += toneScript_delta;
@@ -524,6 +527,9 @@ function word2scaledTones (pinyin, topLine, toneRange, speedFactor) {
 	var valueSeries = [];
 	var pitchTier = new Tier ();
 	pitchTier.dT = dx;
+	var spans = [];
+	for (var b = 0; b < syllableBounds.length; ++b) spans.push({ start: -1, end: -1 });
+	var sampleIndex = 0;
 	for(x = dx/2; x < time; x += dx) {
 		// Locate tone stretch
 		var i = 0;
@@ -538,8 +544,16 @@ function word2scaledTones (pinyin, topLine, toneRange, speedFactor) {
 		if(prefF > 0 && nextF > 0) {
 			value = Number(prefF) + Number((x - prefT)/(nextT - prefT)*(nextF - prefF));
 		}
+		for (var b = 0; b < syllableBounds.length; ++b) {
+			if (x >= syllableBounds[b].start && x < syllableBounds[b].end) {
+				if (spans[b].start < 0) spans[b].start = sampleIndex;
+				spans[b].end = sampleIndex + 1;
+			}
+		}
 		pitchTier.pushItem({"x": x, "value": value});
+		++sampleIndex;
 	};
+	pitchTier.syllableSpans = spans;
 	return pitchTier;
 }
 
@@ -1120,7 +1134,7 @@ function freeToneRecognition(pitchTier, pinyin, register, toneRange, speedFactor
 	};
 
 	// Generate reference tone
-	var referenceDistance = dtwTones (pitchTier, pinyin, register, toneRange, speedFactor, skipSyllables);
+	var referenceDistance = dtwTones (pitchTier, pinyin, register, toneRange, speedFactor, skipSyllables).distance;
 	
 	var minDistance = Infinity;
 	var choicePinyin = pinyin;
@@ -1136,7 +1150,7 @@ function freeToneRecognition(pitchTier, pinyin, register, toneRange, speedFactor
 		for (var secondTone = 0; secondTone <= 4; ++secondTone) {
 			if (! (firstTone == 3 && secondTone == 3)) {
 				var testPinyin = moveTones(pinyin, skipSyllables, firstTone, secondTone);
-				var testDistance = dtwTones (pitchTier, testPinyin, register, toneRange, speedFactor, skipSyllables);
+				var testDistance = dtwTones (pitchTier, testPinyin, register, toneRange, speedFactor, skipSyllables).distance;
 				if (testDistance < minDistance) {
 					minDistance = testDistance;
 					choicePinyin = testPinyin;
@@ -1150,7 +1164,7 @@ function freeToneRecognition(pitchTier, pinyin, register, toneRange, speedFactor
 	// If there is a third tone, test broken third tones (9)
 	if (pinyin.match(/3/g)) {
 		testPinyin = pinyin.replace(/3/g, "9");
-		var testDistance = dtwTones (pitchTier, testPinyin, register, toneRange, speedFactor, skipSyllables);
+		var testDistance = dtwTones (pitchTier, testPinyin, register, toneRange, speedFactor, skipSyllables).distance;
 		if (testDistance < minDistance) {
 			minDistance = testDistance;
 			choicePinyin = testPinyin;
@@ -1164,7 +1178,7 @@ function freeToneRecognition(pitchTier, pinyin, register, toneRange, speedFactor
 	// Replace all tones by "no tone", i.e., "6"
 	{
 		testPinyin = pinyin.replace(/[0-9]/g, "6");
-		var testDistance = dtwTones (pitchTier, testPinyin, register, toneRange, speedFactor, skipSyllables);
+		var testDistance = dtwTones (pitchTier, testPinyin, register, toneRange, speedFactor, skipSyllables).distance;
 		if (testDistance < minDistance) {
 			minDistance = testDistance;
 			choicePinyin = testPinyin;
@@ -1193,14 +1207,41 @@ function freeToneRecognition(pitchTier, pinyin, register, toneRange, speedFactor
 
 // Calculate DTW on pitchtiers, create the reference pitchTier
 // Use toneRange and speedFactor to adapt the reference pitchTier.
+function syllablePathCosts (dtw, spans) {
+	var costs = [];
+	var path = dtw.path || [];
+	var matrix = dtw.matrix;
+	for (var s = 0; s < spans.length; ++s) {
+		var sum = 0;
+		var n = 0;
+		var start = spans[s].start;
+		var end = spans[s].end;
+		if (start >= 0 && matrix) {
+			for (var k = 1; k < path.length; ++k) {
+				var j = path[k].j;
+				if (j >= start && j < end) {
+					var prev = path[k - 1];
+					var cur = path[k];
+					sum += matrix[cur.i][cur.j] - matrix[prev.i][prev.j];
+					++n;
+				}
+			}
+		}
+		costs.push(n ? sum / n : 0);
+	}
+	return costs;
+}
+
 function dtwTones (pitchTier, pinyin, register, toneRange, speedFactor, skipSyllables) {
-	var dtw = {distance: 0, path: [], matrix: undefined};
 	// Callers pass recPitchRange / modelPitchRange. toneRules treats a larger
 	// toneRange as a smaller Hz span, so invert it.
 	var scaledRange = (toneRange > 0) ? 1 / toneRange : 1;
 	var currentWord = word2scaledTones (pinyin, register, scaledRange, speedFactor);
-	dtw = toDTW (pitchTier, currentWord);
-	return dtw.distance;
+	var dtw = toDTW (pitchTier, currentWord);
+	return {
+		distance: dtw.distance,
+		costs: syllablePathCosts(dtw, currentWord.syllableSpans || [])
+	};
 };
 
 // Create a pinyin word with new tones

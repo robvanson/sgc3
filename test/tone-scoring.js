@@ -71,8 +71,8 @@ var matched = dtwTones(narrow, "ma4", 200, 0.5, 1, 0);
 var full = dtwTones(narrow, "ma4", 200, 1, 1, 0);
 check(
 	"scaled range",
-	matched < full,
-	"a narrow contour should score better against toneRange 0.5 than against 1, got " + matched + " and " + full
+	matched.distance < full.distance,
+	"a narrow contour should score better against toneRange 0.5 than against 1, got " + matched.distance + " and " + full.distance
 );
 
 // pa4 has an unvoiced closure. A fast recording should score better against
@@ -82,8 +82,65 @@ var atFast = dtwTones(fast, "pa4", 200, 1, 0.5, 0);
 var atSlow = dtwTones(fast, "pa4", 200, 1, 2, 0);
 check(
 	"scaled speed",
-	atFast < atSlow,
-	"a fast pa4 should score better against speed 0.5 than against speed 2, got " + atFast + " and " + atSlow
+	atFast.distance < atSlow.distance,
+	"a fast pa4 should score better against speed 0.5 than against speed 2, got " + atFast.distance + " and " + atSlow.distance
 );
+
+function finiteCosts(result, n) {
+	if (!result.costs || result.costs.length !== n) return false;
+	for (var i = 0; i < result.costs.length; i++) {
+		if (!isFinite(result.costs[i])) return false;
+	}
+	return true;
+}
+
+var same = word2scaledTones("ma1ma1", 200, 1, 1);
+var via = dtwTones(same, "ma1ma1", 200, 1, 1, 0);
+var direct = String(toDTW(same, word2scaledTones("ma1ma1", 200, 1, 1)).distance);
+check(
+	"distance unchanged",
+	String(via.distance) === direct,
+	"dtwTones distance should match toDTW, got " + via.distance + " and " + direct
+);
+
+var one = dtwTones(word2scaledTones("ma4", 200, 1, 1), "ma4", 200, 1, 1, 0);
+check("one syllable", finiteCosts(one, 1), "expected one finite cost, got " + JSON.stringify(one.costs));
+
+var two = dtwTones(word2scaledTones("ma1ma1", 200, 1, 1), "ma1ma1", 200, 1, 1, 0);
+check("two syllables", finiteCosts(two, 2), "expected two finite costs, got " + JSON.stringify(two.costs));
+
+var four = dtwTones(word2scaledTones("ma1ma2ma3ma4", 200, 1, 1), "ma1ma2ma3ma4", 200, 1, 1, 0);
+check("four syllables", finiteCosts(four, 4), "expected four finite costs, got " + JSON.stringify(four.costs));
+
+var neutral = dtwTones(word2scaledTones("ma1ma0", 200, 1, 1), "ma1ma0", 200, 1, 1, 0);
+check(
+	"neutral tone",
+	finiteCosts(neutral, numSyllables("ma1ma0")),
+	"expected a finite cost per syllable, got " + JSON.stringify(neutral.costs)
+);
+
+var heard = word2scaledTones("ma1ma1", 200, 1, 1);
+var badSpan = heard.syllableSpans[1];
+for (var i = badSpan.start; i < badSpan.end; i++) {
+	if (heard.values[i] > 0) heard.values[i] = heard.values[i] * 1.8;
+}
+var badSecond = dtwTones(heard, "ma1ma1", 200, 1, 1, 0);
+check(
+	"bad second syllable",
+	badSecond.costs[1] > badSecond.costs[0],
+	"the distorted syllable should cost more, got " + JSON.stringify(badSecond.costs)
+);
+
+var silent = dtwTones(flatTier(0, 40), "ma1ma1", 200, 1, 1, 0);
+check("silent tier", finiteCosts(silent, 2), "a silent tier should still return finite costs, got " + JSON.stringify(silent.costs));
+
+console.log("costs " + JSON.stringify({
+	one: one.costs,
+	two: two.costs,
+	four: four.costs,
+	neutral: neutral.costs,
+	badSecond: badSecond.costs,
+	silent: silent.costs
+}));
 
 if (process.exitCode) process.exit(process.exitCode);
